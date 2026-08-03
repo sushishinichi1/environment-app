@@ -29,7 +29,7 @@ export class PhoneBarometerSource implements SensorSource {
 
     const available = await this.isAvailable();
     if (!available) {
-      throw new Error("この端末では気圧計を使用できません。");
+      throw new Error("この端末では気圧計を利用できません。");
     }
 
     Barometer.setUpdateInterval(1000);
