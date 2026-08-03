@@ -1,14 +1,17 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { useBarometerMeasurement } from "@/src/features/measurement/hooks/use-barometer-measurement";
+import {
+  type MeasurementLocationStatus,
+  useBarometerMeasurement,
+} from "@/src/features/measurement/hooks/use-barometer-measurement";
 
 function formatAvailability(isAvailable: boolean | null): string {
   if (isAvailable === null) {
-    return "確認中";
+    return "\u78ba\u8a8d\u4e2d";
   }
 
-  return isAvailable ? "利用可能" : "利用不可";
+  return isAvailable ? "\u5229\u7528\u53ef\u80fd" : "\u5229\u7528\u4e0d\u53ef";
 }
 
 function formatPressure(value: number | null): string {
@@ -17,6 +20,22 @@ function formatPressure(value: number | null): string {
   }
 
   return `${value.toFixed(2)} hPa`;
+}
+
+function formatCoordinate(value: number | null | undefined): string {
+  if (typeof value !== "number") {
+    return "--";
+  }
+
+  return value.toFixed(6);
+}
+
+function formatAccuracy(value: number | null | undefined): string {
+  if (typeof value !== "number") {
+    return "-- m";
+  }
+
+  return `${value.toFixed(1)} m`;
 }
 
 function formatElapsedTime(elapsedMs: number): string {
@@ -29,15 +48,30 @@ function formatElapsedTime(elapsedMs: number): string {
 function formatStatus(status: string): string {
   switch (status) {
     case "initializing":
-      return "初期化中";
+      return "\u521d\u671f\u5316\u4e2d";
     case "running":
-      return "測定中";
+      return "\u6e2c\u5b9a\u4e2d";
     case "stopping":
-      return "停止処理中";
+      return "\u505c\u6b62\u51e6\u7406\u4e2d";
     case "unavailable":
-      return "利用不可";
+      return "\u5229\u7528\u4e0d\u53ef";
     default:
-      return "停止中";
+      return "\u505c\u6b62\u4e2d";
+  }
+}
+
+function formatLocationStatus(status: MeasurementLocationStatus, hasSavedLocation: boolean): string {
+  switch (status) {
+    case "loading":
+      return "\u53d6\u5f97\u4e2d";
+    case "success":
+      return "\u53d6\u5f97\u6e08\u307f";
+    case "permission-denied":
+      return "\u6a29\u9650\u306a\u3057";
+    case "failed":
+      return "\u53d6\u5f97\u5931\u6557";
+    default:
+      return hasSavedLocation ? "\u53d6\u5f97\u6e08\u307f" : "\u672a\u53d6\u5f97";
   }
 }
 
@@ -46,21 +80,28 @@ export function MeasurementScreen() {
   const canStart =
     measurement.status === "idle" && measurement.isAvailable === true && measurement.sqliteReady;
   const canStop = measurement.status === "running";
+  const displayedLocation =
+    measurement.currentSessionLocation ?? measurement.latestSession?.location ?? null;
+  const hasDisplayedLocation = displayedLocation !== null;
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.header}>
-          <Text style={styles.appName}>環境観測</Text>
-          <Text style={styles.subtitle}>スマートフォン内蔵の気圧計で約1秒ごとに記録します。</Text>
+          <Text style={styles.appName}>{"\u74b0\u5883\u89b3\u6e2c"}</Text>
+          <Text style={styles.subtitle}>
+            {
+              "\u30b9\u30de\u30fc\u30c8\u30d5\u30a9\u30f3\u5185\u8535\u306e\u6c17\u5727\u8a08\u3067\u7d041\u79d2\u3054\u3068\u306b\u8a18\u9332\u3057\u3001\u6e2c\u5b9a\u958b\u59cb\u6642\u306e\u4f4d\u7f6e\u60c5\u5831\u3092\u4fdd\u5b58\u3057\u307e\u3059\u3002"
+            }
+          </Text>
         </View>
 
         <View style={styles.panel}>
-          <InfoRow label="気圧計の利用可否" value={formatAvailability(measurement.isAvailable)} />
-          <InfoRow label="現在の気圧" value={formatPressure(measurement.latestPressure)} />
-          <InfoRow label="測定状態" value={formatStatus(measurement.status)} />
-          <InfoRow label="測定経過時間" value={formatElapsedTime(measurement.elapsedMs)} />
-          <InfoRow label="今回取得したデータ件数" value={`${measurement.readingCount} 件`} />
+          <InfoRow label={"\u6c17\u5727\u8a08\u306e\u5229\u7528\u53ef\u5426"} value={formatAvailability(measurement.isAvailable)} />
+          <InfoRow label={"\u73fe\u5728\u306e\u6c17\u5727"} value={formatPressure(measurement.latestPressure)} />
+          <InfoRow label={"\u6e2c\u5b9a\u72b6\u614b"} value={formatStatus(measurement.status)} />
+          <InfoRow label={"\u6e2c\u5b9a\u7d4c\u904e\u6642\u9593"} value={formatElapsedTime(measurement.elapsedMs)} />
+          <InfoRow label={"\u4eca\u56de\u53d6\u5f97\u3057\u305f\u6c17\u5727\u30c7\u30fc\u30bf\u4ef6\u6570"} value={`${measurement.readingCount} \u4ef6`} />
         </View>
 
         <View style={styles.buttonRow}>
@@ -69,31 +110,53 @@ export function MeasurementScreen() {
             disabled={!canStart}
             onPress={() => void measurement.start()}
             style={[styles.button, styles.startButton, !canStart && styles.disabledButton]}>
-            <Text style={styles.buttonText}>測定開始</Text>
+            <Text style={styles.buttonText}>{"\u6e2c\u5b9a\u958b\u59cb"}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             disabled={!canStop}
             onPress={() => void measurement.stop()}
             style={[styles.button, styles.stopButton, !canStop && styles.disabledButton]}>
-            <Text style={styles.buttonText}>測定停止</Text>
+            <Text style={styles.buttonText}>{"\u6e2c\u5b9a\u505c\u6b62"}</Text>
           </Pressable>
         </View>
 
         <View style={styles.panel}>
           <InfoRow
-            label="最後に保存したセッションのID"
-            value={measurement.latestSession ? `${measurement.latestSession.sessionId}` : "なし"}
+            label={"\u4f4d\u7f6e\u60c5\u5831\u306e\u72b6\u614b"}
+            value={formatLocationStatus(measurement.locationStatus, hasDisplayedLocation)}
+          />
+          <InfoRow label={"\u7def\u5ea6"} value={formatCoordinate(displayedLocation?.latitude)} />
+          <InfoRow label={"\u7d4c\u5ea6"} value={formatCoordinate(displayedLocation?.longitude)} />
+          <InfoRow label={"\u4f4d\u7f6e\u7cbe\u5ea6"} value={formatAccuracy(displayedLocation?.accuracy)} />
+          {!hasDisplayedLocation ? (
+            <Text style={styles.emptyLocationText}>
+              {"\u3053\u306e\u30bb\u30c3\u30b7\u30e7\u30f3\u3067\u306f\u4f4d\u7f6e\u60c5\u5831\u3092\u53d6\u5f97\u3067\u304d\u307e\u305b\u3093\u3067\u3057\u305f"}
+            </Text>
+          ) : null}
+        </View>
+
+        <View style={styles.panel}>
+          <InfoRow
+            label={"\u6700\u5f8c\u306b\u4fdd\u5b58\u3057\u305f\u30bb\u30c3\u30b7\u30e7\u30f3\u306eID"}
+            value={measurement.latestSession ? `${measurement.latestSession.sessionId}` : "\u306a\u3057"}
           />
           <InfoRow
-            label="最後に保存したセッションの気圧データ件数"
-            value={measurement.latestSession ? `${measurement.latestSession.readingCount} 件` : "なし"}
+            label={"\u6700\u5f8c\u306b\u4fdd\u5b58\u3057\u305f\u30bb\u30c3\u30b7\u30e7\u30f3\u306e\u6c17\u5727\u30c7\u30fc\u30bf\u4ef6\u6570"}
+            value={measurement.latestSession ? `${measurement.latestSession.readingCount} \u4ef6` : "\u306a\u3057"}
           />
         </View>
 
         <View style={styles.messageBox}>
-          <Text style={styles.messageTitle}>エラー内容</Text>
-          <Text style={styles.messageText}>{measurement.errorMessage ?? "エラーはありません。"}</Text>
+          <Text style={styles.messageTitle}>{"\u6c17\u5727\u30fbSQLite\u30a8\u30e9\u30fc"}</Text>
+          <Text style={styles.messageText}>{measurement.errorMessage ?? "\u30a8\u30e9\u30fc\u306f\u3042\u308a\u307e\u305b\u3093\u3002"}</Text>
+        </View>
+
+        <View style={styles.messageBox}>
+          <Text style={styles.messageTitle}>{"GPS\u30a8\u30e9\u30fc"}</Text>
+          <Text style={styles.messageText}>
+            {measurement.locationErrorMessage ?? "GPS\u30a8\u30e9\u30fc\u306f\u3042\u308a\u307e\u305b\u3093\u3002"}
+          </Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -157,6 +220,12 @@ const styles = StyleSheet.create({
     color: "#17221c",
     fontSize: 22,
     fontWeight: "700",
+  },
+  emptyLocationText: {
+    color: "#5e6e64",
+    fontSize: 14,
+    lineHeight: 20,
+    padding: 16,
   },
   buttonRow: {
     flexDirection: "row",

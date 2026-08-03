@@ -1,6 +1,28 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
+
+async function columnExists(
+  db: SQLiteDatabase,
+  tableName: string,
+  columnName: string
+): Promise<boolean> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${tableName})`);
+  return columns.some((column) => column.name === columnName);
+}
+
+async function addColumnIfMissing(
+  db: SQLiteDatabase,
+  tableName: string,
+  columnName: string,
+  columnDefinition: string
+): Promise<void> {
+  if (await columnExists(db, tableName, columnName)) {
+    return;
+  }
+
+  await db.execAsync(`ALTER TABLE ${tableName} ADD COLUMN ${columnDefinition}`);
+}
 
 export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
   await db.execAsync("PRAGMA foreign_keys = ON");
@@ -9,10 +31,6 @@ export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
   const versionRow = await db.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
   const currentVersion = versionRow?.user_version ?? 0;
 
-  if (currentVersion >= DATABASE_VERSION) {
-    return;
-  }
-
   if (currentVersion === 0) {
     await db.execAsync(`
       CREATE TABLE IF NOT EXISTS measurement_sessions (
@@ -20,7 +38,11 @@ export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
         started_at INTEGER NOT NULL,
         ended_at INTEGER,
         status TEXT NOT NULL,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        latitude REAL,
+        longitude REAL,
+        location_accuracy REAL,
+        location_timestamp INTEGER
       );
 
       CREATE TABLE IF NOT EXISTS sensor_readings (
@@ -49,5 +71,22 @@ export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
     `);
   }
 
-  await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
+  await addColumnIfMissing(db, "measurement_sessions", "latitude", "latitude REAL");
+  await addColumnIfMissing(db, "measurement_sessions", "longitude", "longitude REAL");
+  await addColumnIfMissing(
+    db,
+    "measurement_sessions",
+    "location_accuracy",
+    "location_accuracy REAL"
+  );
+  await addColumnIfMissing(
+    db,
+    "measurement_sessions",
+    "location_timestamp",
+    "location_timestamp INTEGER"
+  );
+
+  if (currentVersion < DATABASE_VERSION) {
+    await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
+  }
 }

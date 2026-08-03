@@ -3,12 +3,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type LatestSessionSummary,
   MeasurementRepository,
+  type SessionLocation,
 } from "@/src/database/measurement-repository";
 import { PhoneBarometerSource } from "@/src/sensors/phone/phone-barometer-source";
+import { LocationService } from "@/src/services/location/location-service";
 import type { SensorReading } from "@/src/sensors/types";
 import { getErrorMessage } from "@/src/utils/error-message";
 
 type MeasurementStatus = "idle" | "initializing" | "running" | "stopping" | "unavailable";
+export type MeasurementLocationStatus =
+  | "not-requested"
+  | "loading"
+  | "success"
+  | "permission-denied"
+  | "failed";
 
 export interface BarometerMeasurementState {
   status: MeasurementStatus;
@@ -18,6 +26,9 @@ export interface BarometerMeasurementState {
   elapsedMs: number;
   readingCount: number;
   errorMessage: string | null;
+  locationStatus: MeasurementLocationStatus;
+  currentSessionLocation: SessionLocation | null;
+  locationErrorMessage: string | null;
   latestSession: LatestSessionSummary | null;
   start: () => Promise<void>;
   stop: () => Promise<void>;
@@ -26,6 +37,7 @@ export interface BarometerMeasurementState {
 export function useBarometerMeasurement(): BarometerMeasurementState {
   const source = useMemo(() => new PhoneBarometerSource(), []);
   const repository = useMemo(() => new MeasurementRepository(), []);
+  const locationService = useMemo(() => new LocationService(), []);
   const [status, setStatus] = useState<MeasurementStatus>("initializing");
   const [isAvailable, setIsAvailable] = useState<boolean | null>(null);
   const [sqliteReady, setSqliteReady] = useState(false);
@@ -33,15 +45,27 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [readingCount, setReadingCount] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [locationStatus, setLocationStatus] =
+    useState<MeasurementLocationStatus>("not-requested");
+  const [currentSessionLocation, setCurrentSessionLocation] =
+    useState<SessionLocation | null>(null);
+  const [locationErrorMessage, setLocationErrorMessage] = useState<string | null>(null);
   const [latestSession, setLatestSession] = useState<LatestSessionSummary | null>(null);
 
+  const mountedRef = useRef(true);
   const sessionIdRef = useRef<number | null>(null);
   const startedAtRef = useRef<number | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const stoppingRef = useRef(false);
 
+  const setLatestSessionIfMounted = useCallback((summary: LatestSessionSummary | null) => {
+    if (mountedRef.current) {
+      setLatestSession(summary);
+    }
+  }, []);
+
   useEffect(() => {
-    let mounted = true;
+    mountedRef.current = true;
 
     async function initialize(): Promise<void> {
       try {
@@ -51,7 +75,7 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
           repository.getLatestSessionSummary(),
         ]);
 
-        if (!mounted) {
+        if (!mountedRef.current) {
           return;
         }
 
@@ -59,22 +83,22 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
         setLatestSession(summary);
         setSqliteReady(true);
         setStatus(available ? "idle" : "unavailable");
-        setErrorMessage(available ? null : "気圧計が利用できません。");
+        setErrorMessage(available ? null : "\u6c17\u5727\u8a08\u304c\u5229\u7528\u3067\u304d\u307e\u305b\u3093\u3002");
       } catch (error) {
-        if (!mounted) {
+        if (!mountedRef.current) {
           return;
         }
 
         setSqliteReady(false);
         setStatus("unavailable");
-        setErrorMessage(`SQLite初期化失敗: ${getErrorMessage(error)}`);
+        setErrorMessage(`SQLite\u521d\u671f\u5316\u5931\u6557: ${getErrorMessage(error)}`);
       }
     }
 
     void initialize();
 
     return () => {
-      mounted = false;
+      mountedRef.current = false;
       void source.stop();
     };
   }, [repository, source]);
@@ -96,10 +120,51 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
     };
   }, [status]);
 
+  const captureSessionLocation = useCallback(
+    async (sessionId: number) => {
+      if (mountedRef.current) {
+        setLocationStatus("loading");
+        setLocationErrorMessage(null);
+      }
+
+      const result = await locationService.getCurrentLocationOnce();
+
+      if (result.status === "success") {
+        try {
+          await repository.updateSessionLocation(sessionId, result.location);
+          const summary = await repository.getLatestSessionSummary();
+
+          if (mountedRef.current) {
+            setCurrentSessionLocation(result.location);
+            setLocationStatus("success");
+            setLocationErrorMessage(null);
+            setLatestSession(summary);
+          }
+        } catch (error) {
+          if (mountedRef.current) {
+            setLocationStatus("failed");
+            setLocationErrorMessage(
+              `\u4f4d\u7f6e\u60c5\u5831\u306e\u4fdd\u5b58\u306b\u5931\u6557\u3057\u307e\u3057\u305f: ${getErrorMessage(error)}`
+            );
+          }
+        }
+        return;
+      }
+
+      if (!mountedRef.current) {
+        return;
+      }
+
+      setLocationStatus(result.reason === "permission-denied" ? "permission-denied" : "failed");
+      setLocationErrorMessage(result.message);
+    },
+    [locationService, repository]
+  );
+
   const refreshLatestSession = useCallback(async () => {
     const summary = await repository.getLatestSessionSummary();
-    setLatestSession(summary);
-  }, [repository]);
+    setLatestSessionIfMounted(summary);
+  }, [repository, setLatestSessionIfMounted]);
 
   const stop = useCallback(async () => {
     if (stoppingRef.current || sessionIdRef.current === null) {
@@ -115,7 +180,7 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
       await saveQueueRef.current;
 
       const summary = await repository.finishSession(sessionId, Date.now(), "stopped");
-      setLatestSession(summary);
+      setLatestSessionIfMounted(summary);
       sessionIdRef.current = null;
       startedAtRef.current = null;
       setStatus(isAvailable === false ? "unavailable" : "idle");
@@ -123,13 +188,13 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
       try {
         await source.stop();
       } finally {
-        setErrorMessage(`測定停止失敗: ${getErrorMessage(error)}`);
+        setErrorMessage(`\u6e2c\u5b9a\u505c\u6b62\u5931\u6557: ${getErrorMessage(error)}`);
         setStatus(isAvailable === false ? "unavailable" : "idle");
       }
     } finally {
       stoppingRef.current = false;
     }
-  }, [isAvailable, repository, source]);
+  }, [isAvailable, repository, setLatestSessionIfMounted, source]);
 
   const saveReading = useCallback(
     (reading: SensorReading) => {
@@ -144,7 +209,9 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
           await repository.insertReading(sessionId, reading);
         })
         .catch((error: unknown) => {
-          setErrorMessage(`データ保存失敗: ${getErrorMessage(error)}`);
+          if (mountedRef.current) {
+            setErrorMessage(`\u30c7\u30fc\u30bf\u4fdd\u5b58\u5931\u6557: ${getErrorMessage(error)}`);
+          }
         });
     },
     [repository]
@@ -156,16 +223,21 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
     }
 
     if (!sqliteReady) {
-      setErrorMessage("SQLite初期化失敗: データベースの準備が完了していません。");
+      setErrorMessage(
+        "SQLite\u521d\u671f\u5316\u5931\u6557: \u30c7\u30fc\u30bf\u30d9\u30fc\u30b9\u306e\u6e96\u5099\u304c\u5b8c\u4e86\u3057\u3066\u3044\u307e\u305b\u3093\u3002"
+      );
       return;
     }
 
     if (isAvailable === false) {
-      setErrorMessage("気圧計が利用できません。");
+      setErrorMessage("\u6c17\u5727\u8a08\u304c\u5229\u7528\u3067\u304d\u307e\u305b\u3093\u3002");
       return;
     }
 
     setErrorMessage(null);
+    setLocationErrorMessage(null);
+    setLocationStatus("not-requested");
+    setCurrentSessionLocation(null);
     setLatestPressure(null);
     setElapsedMs(0);
     setReadingCount(0);
@@ -177,7 +249,7 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
       setIsAvailable(available);
       if (!available) {
         setStatus("unavailable");
-        setErrorMessage("気圧計が利用できません。");
+        setErrorMessage("\u6c17\u5727\u8a08\u304c\u5229\u7528\u3067\u304d\u307e\u305b\u3093\u3002");
         return;
       }
 
@@ -187,6 +259,10 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
       saveQueueRef.current = Promise.resolve();
 
       await source.start(startedAt, (reading) => {
+        if (!mountedRef.current) {
+          return;
+        }
+
         setLatestPressure(reading.value);
         setElapsedMs(reading.elapsedMs);
         setReadingCount((count) => count + 1);
@@ -195,6 +271,7 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
 
       setStatus("running");
       await refreshLatestSession();
+      void captureSessionLocation(sessionId);
     } catch (error) {
       await source.stop();
       if (sessionIdRef.current !== null) {
@@ -208,9 +285,18 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
       sessionIdRef.current = null;
       startedAtRef.current = null;
       setStatus("idle");
-      setErrorMessage(`測定開始失敗: ${getErrorMessage(error)}`);
+      setErrorMessage(`\u6e2c\u5b9a\u958b\u59cb\u5931\u6557: ${getErrorMessage(error)}`);
     }
-  }, [isAvailable, refreshLatestSession, repository, saveReading, source, sqliteReady, status]);
+  }, [
+    captureSessionLocation,
+    isAvailable,
+    refreshLatestSession,
+    repository,
+    saveReading,
+    source,
+    sqliteReady,
+    status,
+  ]);
 
   return {
     status,
@@ -220,6 +306,9 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
     elapsedMs,
     readingCount,
     errorMessage,
+    locationStatus,
+    currentSessionLocation,
+    locationErrorMessage,
     latestSession,
     start,
     stop,

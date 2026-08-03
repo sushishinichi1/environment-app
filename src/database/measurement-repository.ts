@@ -11,6 +11,7 @@ export interface LatestSessionSummary {
   startedAt: number;
   endedAt: number | null;
   status: MeasurementSessionStatus;
+  location: SessionLocation | null;
 }
 
 interface LatestSessionRow {
@@ -19,6 +20,17 @@ interface LatestSessionRow {
   startedAt: number;
   endedAt: number | null;
   status: MeasurementSessionStatus;
+  latitude: number | null;
+  longitude: number | null;
+  locationAccuracy: number | null;
+  locationTimestamp: number | null;
+}
+
+export interface SessionLocation {
+  latitude: number;
+  longitude: number;
+  accuracy: number | null;
+  timestamp: number;
 }
 
 export class MeasurementRepository {
@@ -73,6 +85,20 @@ export class MeasurementRepository {
     );
   }
 
+  async updateSessionLocation(sessionId: number, location: SessionLocation): Promise<void> {
+    const db = await this.dbProvider();
+    await db.runAsync(
+      `UPDATE measurement_sessions
+      SET latitude = ?, longitude = ?, location_accuracy = ?, location_timestamp = ?
+      WHERE id = ?`,
+      location.latitude,
+      location.longitude,
+      location.accuracy,
+      location.timestamp,
+      sessionId
+    );
+  }
+
   async finishSession(
     sessionId: number,
     endedAt: number,
@@ -100,6 +126,10 @@ export class MeasurementRepository {
         measurement_sessions.started_at AS startedAt,
         measurement_sessions.ended_at AS endedAt,
         measurement_sessions.status AS status,
+        measurement_sessions.latitude AS latitude,
+        measurement_sessions.longitude AS longitude,
+        measurement_sessions.location_accuracy AS locationAccuracy,
+        measurement_sessions.location_timestamp AS locationTimestamp,
         COUNT(sensor_readings.id) AS readingCount
       FROM measurement_sessions
       LEFT JOIN sensor_readings
@@ -119,6 +149,15 @@ export class MeasurementRepository {
       startedAt: row.startedAt,
       endedAt: row.endedAt,
       status: row.status,
+      location:
+        row.latitude !== null && row.longitude !== null && row.locationTimestamp !== null
+          ? {
+              latitude: row.latitude,
+              longitude: row.longitude,
+              accuracy: row.locationAccuracy,
+              timestamp: row.locationTimestamp,
+            }
+          : null,
     };
   }
 }
