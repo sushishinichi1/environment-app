@@ -1,98 +1,194 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import { useBarometerMeasurement } from "@/src/features/measurement/use-barometer-measurement";
 
-export default function HomeScreen() {
+function formatAvailability(isAvailable: boolean | null): string {
+  if (isAvailable === null) {
+    return "確認中";
+  }
+
+  return isAvailable ? "使用可能" : "使用不可";
+}
+
+function formatPressure(value: number | null): string {
+  if (value === null) {
+    return "-- hPa";
+  }
+
+  return `${value.toFixed(2)} hPa`;
+}
+
+function formatElapsedTime(elapsedMs: number): string {
+  const totalSeconds = Math.floor(elapsedMs / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
+}
+
+function formatStatus(status: string): string {
+  switch (status) {
+    case "initializing":
+      return "初期化中";
+    case "running":
+      return "測定中";
+    case "stopping":
+      return "停止処理中";
+    case "unavailable":
+      return "利用不可";
+    default:
+      return "待機中";
+  }
+}
+
+export default function MeasurementScreen() {
+  const measurement = useBarometerMeasurement();
+  const canStart =
+    measurement.status === "idle" && measurement.isAvailable === true && measurement.sqliteReady;
+  const canStop = measurement.status === "running";
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <SafeAreaView style={styles.safeArea}>
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={styles.header}>
+          <Text style={styles.appName}>環境観測</Text>
+          <Text style={styles.subtitle}>スマートフォン内蔵気圧計による第1段階測定</Text>
+        </View>
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+        <View style={styles.panel}>
+          <InfoRow label="気圧計" value={formatAvailability(measurement.isAvailable)} />
+          <InfoRow label="現在の気圧" value={formatPressure(measurement.latestPressure)} />
+          <InfoRow label="測定状態" value={formatStatus(measurement.status)} />
+          <InfoRow label="測定経過時間" value={formatElapsedTime(measurement.elapsedMs)} />
+          <InfoRow label="今回のデータ件数" value={`${measurement.readingCount} 件`} />
+          <InfoRow label="SQLite" value={measurement.sqliteReady ? "準備完了" : "未準備"} />
+        </View>
+
+        <View style={styles.buttonRow}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={!canStart}
+            onPress={() => void measurement.start()}
+            style={[styles.button, styles.startButton, !canStart && styles.disabledButton]}>
+            <Text style={styles.buttonText}>測定開始</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={!canStop}
+            onPress={() => void measurement.stop()}
+            style={[styles.button, styles.stopButton, !canStop && styles.disabledButton]}>
+            <Text style={styles.buttonText}>測定停止</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.messageBox}>
+          <Text style={styles.messageTitle}>エラーまたは利用不可の説明</Text>
+          <Text style={styles.messageText}>
+            {measurement.errorMessage ?? "現在、エラーはありません。"}
+          </Text>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.infoRow}>
+      <Text style={styles.infoLabel}>{label}</Text>
+      <Text style={styles.infoValue}>{value}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  safeArea: {
+    flex: 1,
+    backgroundColor: "#f7faf8",
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  container: {
+    flexGrow: 1,
+    gap: 20,
+    padding: 20,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  header: {
+    gap: 8,
+    paddingTop: 12,
+  },
+  appName: {
+    color: "#14251c",
+    fontSize: 34,
+    fontWeight: "700",
+  },
+  subtitle: {
+    color: "#50645a",
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  panel: {
+    borderColor: "#d7e3dc",
+    borderRadius: 8,
+    borderWidth: 1,
+    backgroundColor: "#ffffff",
+  },
+  infoRow: {
+    borderBottomColor: "#e6eee9",
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  infoLabel: {
+    color: "#5e7167",
+    fontSize: 13,
+  },
+  infoValue: {
+    color: "#17261e",
+    fontSize: 22,
+    fontWeight: "700",
+  },
+  buttonRow: {
+    flexDirection: "row",
+    gap: 12,
+  },
+  button: {
+    alignItems: "center",
+    borderRadius: 8,
+    flex: 1,
+    justifyContent: "center",
+    minHeight: 52,
+    paddingHorizontal: 12,
+  },
+  startButton: {
+    backgroundColor: "#1f6f54",
+  },
+  stopButton: {
+    backgroundColor: "#8f352e",
+  },
+  disabledButton: {
+    backgroundColor: "#aab8b1",
+  },
+  buttonText: {
+    color: "#ffffff",
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  messageBox: {
+    borderColor: "#d7e3dc",
+    borderRadius: 8,
+    borderWidth: 1,
+    backgroundColor: "#ffffff",
+    gap: 8,
+    padding: 16,
+  },
+  messageTitle: {
+    color: "#50645a",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  messageText: {
+    color: "#17261e",
+    fontSize: 15,
+    lineHeight: 22,
   },
 });
