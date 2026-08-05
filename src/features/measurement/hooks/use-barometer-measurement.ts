@@ -5,12 +5,15 @@ import {
   MeasurementRepository,
   type SessionLocation,
 } from "@/src/database/measurement-repository";
+import { SubjectiveRatingRepository } from "@/src/database/subjective-rating-repository";
 import { PhoneBarometerSource } from "@/src/sensors/phone/phone-barometer-source";
 import { LocationService } from "@/src/services/location/location-service";
 import type { SensorReading } from "@/src/sensors/types";
+import type { AfterRatingInput, BeforeRatingInput } from "@/src/types/subjective-rating";
 import { getErrorMessage } from "@/src/utils/error-message";
 
 type MeasurementStatus = "idle" | "initializing" | "running" | "stopping" | "unavailable";
+export type MeasurementWorkflowStatus = "before" | "running" | "after" | "saved";
 export type MeasurementLocationStatus =
   | "not-requested"
   | "loading"
@@ -20,31 +23,39 @@ export type MeasurementLocationStatus =
 
 export interface BarometerMeasurementState {
   status: MeasurementStatus;
+  workflowStatus: MeasurementWorkflowStatus;
   isAvailable: boolean | null;
   sqliteReady: boolean;
   latestPressure: number | null;
   elapsedMs: number;
   readingCount: number;
   errorMessage: string | null;
+  beforeRatingErrorMessage: string | null;
+  afterRatingErrorMessage: string | null;
   locationStatus: MeasurementLocationStatus;
   currentSessionLocation: SessionLocation | null;
   locationErrorMessage: string | null;
   latestSession: LatestSessionSummary | null;
-  start: () => Promise<void>;
+  start: (beforeRating: BeforeRatingInput) => Promise<void>;
   stop: () => Promise<void>;
+  saveAfterRating: (afterRating: AfterRatingInput) => Promise<boolean>;
 }
 
 export function useBarometerMeasurement(): BarometerMeasurementState {
   const source = useMemo(() => new PhoneBarometerSource(), []);
   const repository = useMemo(() => new MeasurementRepository(), []);
+  const ratingRepository = useMemo(() => new SubjectiveRatingRepository(), []);
   const locationService = useMemo(() => new LocationService(), []);
   const [status, setStatus] = useState<MeasurementStatus>("initializing");
+  const [workflowStatus, setWorkflowStatus] = useState<MeasurementWorkflowStatus>("before");
   const [isAvailable, setIsAvailable] = useState<boolean | null>(null);
   const [sqliteReady, setSqliteReady] = useState(false);
   const [latestPressure, setLatestPressure] = useState<number | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [readingCount, setReadingCount] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [beforeRatingErrorMessage, setBeforeRatingErrorMessage] = useState<string | null>(null);
+  const [afterRatingErrorMessage, setAfterRatingErrorMessage] = useState<string | null>(null);
   const [locationStatus, setLocationStatus] =
     useState<MeasurementLocationStatus>("not-requested");
   const [currentSessionLocation, setCurrentSessionLocation] =
@@ -54,9 +65,11 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
 
   const mountedRef = useRef(true);
   const sessionIdRef = useRef<number | null>(null);
+  const stoppedSessionIdRef = useRef<number | null>(null);
   const startedAtRef = useRef<number | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const stoppingRef = useRef(false);
+  const startingRef = useRef(false);
 
   const setLatestSessionIfMounted = useCallback((summary: LatestSessionSummary | null) => {
     if (mountedRef.current) {
@@ -182,8 +195,10 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
       const summary = await repository.finishSession(sessionId, Date.now(), "stopped");
       setLatestSessionIfMounted(summary);
       sessionIdRef.current = null;
+      stoppedSessionIdRef.current = sessionId;
       startedAtRef.current = null;
       setStatus(isAvailable === false ? "unavailable" : "idle");
+      setWorkflowStatus("after");
     } catch (error) {
       try {
         await source.stop();
@@ -210,107 +225,161 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
         })
         .catch((error: unknown) => {
           if (mountedRef.current) {
-            setErrorMessage(`\u30c7\u30fc\u30bf\u4fdd\u5b58\u5931\u6557: ${getErrorMessage(error)}`);
+            setErrorMessage(`\u6c17\u5727\u4fdd\u5b58\u5931\u6557: ${getErrorMessage(error)}`);
           }
         });
     },
     [repository]
   );
 
-  const start = useCallback(async () => {
-    if (status === "running" || status === "stopping") {
-      return;
-    }
+  const start = useCallback(
+    async (beforeRating: BeforeRatingInput) => {
+      if (startingRef.current || status === "running" || status === "stopping") {
+        return;
+      }
 
-    if (!sqliteReady) {
-      setErrorMessage(
-        "SQLite\u521d\u671f\u5316\u5931\u6557: \u30c7\u30fc\u30bf\u30d9\u30fc\u30b9\u306e\u6e96\u5099\u304c\u5b8c\u4e86\u3057\u3066\u3044\u307e\u305b\u3093\u3002"
-      );
-      return;
-    }
+      if (!sqliteReady) {
+        setErrorMessage(
+          "SQLite\u521d\u671f\u5316\u5931\u6557: \u30c7\u30fc\u30bf\u30d9\u30fc\u30b9\u306e\u6e96\u5099\u304c\u5b8c\u4e86\u3057\u3066\u3044\u307e\u305b\u3093\u3002"
+        );
+        return;
+      }
 
-    if (isAvailable === false) {
-      setErrorMessage("\u6c17\u5727\u8a08\u304c\u5229\u7528\u3067\u304d\u307e\u305b\u3093\u3002");
-      return;
-    }
-
-    setErrorMessage(null);
-    setLocationErrorMessage(null);
-    setLocationStatus("not-requested");
-    setCurrentSessionLocation(null);
-    setLatestPressure(null);
-    setElapsedMs(0);
-    setReadingCount(0);
-
-    const startedAt = Date.now();
-
-    try {
-      const available = await source.isAvailable();
-      setIsAvailable(available);
-      if (!available) {
-        setStatus("unavailable");
+      if (isAvailable === false) {
         setErrorMessage("\u6c17\u5727\u8a08\u304c\u5229\u7528\u3067\u304d\u307e\u305b\u3093\u3002");
         return;
       }
 
-      const sessionId = await repository.createSession(startedAt);
-      sessionIdRef.current = sessionId;
-      startedAtRef.current = startedAt;
-      saveQueueRef.current = Promise.resolve();
+      startingRef.current = true;
+      setErrorMessage(null);
+      setBeforeRatingErrorMessage(null);
+      setAfterRatingErrorMessage(null);
+      setLocationErrorMessage(null);
+      setLocationStatus("not-requested");
+      setCurrentSessionLocation(null);
+      setLatestPressure(null);
+      setElapsedMs(0);
+      setReadingCount(0);
 
-      await source.start(startedAt, (reading) => {
-        if (!mountedRef.current) {
+      const startedAt = Date.now();
+
+      try {
+        const available = await source.isAvailable();
+        setIsAvailable(available);
+        if (!available) {
+          setStatus("unavailable");
+          setErrorMessage("\u6c17\u5727\u8a08\u304c\u5229\u7528\u3067\u304d\u307e\u305b\u3093\u3002");
           return;
         }
 
-        setLatestPressure(reading.value);
-        setElapsedMs(reading.elapsedMs);
-        setReadingCount((count) => count + 1);
-        saveReading(reading);
-      });
-
-      setStatus("running");
-      await refreshLatestSession();
-      void captureSessionLocation(sessionId);
-    } catch (error) {
-      await source.stop();
-      if (sessionIdRef.current !== null) {
+        const sessionId = await repository.createSession(startedAt);
         try {
-          await repository.finishSession(sessionIdRef.current, Date.now(), "error");
-        } catch {
-          // The start failure is the primary error shown to the user.
+          await ratingRepository.saveBeforeRating(sessionId, beforeRating);
+        } catch (error) {
+          await repository.finishSession(sessionId, Date.now(), "error");
+          setBeforeRatingErrorMessage(
+            `\u6e2c\u5b9a\u524d\u8a55\u4fa1\u306e\u4fdd\u5b58\u5931\u6557: ${getErrorMessage(error)}`
+          );
+          return;
         }
+
+        sessionIdRef.current = sessionId;
+        stoppedSessionIdRef.current = null;
+        startedAtRef.current = startedAt;
+        saveQueueRef.current = Promise.resolve();
+
+        await source.start(startedAt, (reading) => {
+          if (!mountedRef.current) {
+            return;
+          }
+
+          setLatestPressure(reading.value);
+          setElapsedMs(reading.elapsedMs);
+          setReadingCount((count) => count + 1);
+          saveReading(reading);
+        });
+
+        setStatus("running");
+        setWorkflowStatus("running");
+        await refreshLatestSession();
+        void captureSessionLocation(sessionId);
+      } catch (error) {
+        await source.stop();
+        if (sessionIdRef.current !== null) {
+          try {
+            await repository.finishSession(sessionIdRef.current, Date.now(), "error");
+          } catch {
+            // The start failure is the primary error shown to the user.
+          }
+        }
+
+        sessionIdRef.current = null;
+        stoppedSessionIdRef.current = null;
+        startedAtRef.current = null;
+        setStatus("idle");
+        setWorkflowStatus("before");
+        setErrorMessage(`\u6e2c\u5b9a\u958b\u59cb\u5931\u6557: ${getErrorMessage(error)}`);
+      } finally {
+        startingRef.current = false;
+      }
+    },
+    [
+      captureSessionLocation,
+      isAvailable,
+      ratingRepository,
+      refreshLatestSession,
+      repository,
+      saveReading,
+      source,
+      sqliteReady,
+      status,
+    ]
+  );
+
+  const saveAfterRating = useCallback(
+    async (afterRating: AfterRatingInput): Promise<boolean> => {
+      const sessionId = stoppedSessionIdRef.current;
+      if (sessionId === null) {
+        setAfterRatingErrorMessage(
+          "\u6e2c\u5b9a\u5f8c\u8a55\u4fa1\u3092\u4fdd\u5b58\u3067\u304d\u308b\u30bb\u30c3\u30b7\u30e7\u30f3\u304c\u3042\u308a\u307e\u305b\u3093\u3002"
+        );
+        return false;
       }
 
-      sessionIdRef.current = null;
-      startedAtRef.current = null;
-      setStatus("idle");
-      setErrorMessage(`\u6e2c\u5b9a\u958b\u59cb\u5931\u6557: ${getErrorMessage(error)}`);
-    }
-  }, [
-    captureSessionLocation,
-    isAvailable,
-    refreshLatestSession,
-    repository,
-    saveReading,
-    source,
-    sqliteReady,
-    status,
-  ]);
+      try {
+        setAfterRatingErrorMessage(null);
+        await ratingRepository.saveAfterRating(sessionId, afterRating);
+        await refreshLatestSession();
+        stoppedSessionIdRef.current = null;
+        setWorkflowStatus("saved");
+        return true;
+      } catch (error) {
+        setAfterRatingErrorMessage(
+          `\u6e2c\u5b9a\u5f8c\u8a55\u4fa1\u306e\u4fdd\u5b58\u5931\u6557: ${getErrorMessage(error)}`
+        );
+        return false;
+      }
+    },
+    [ratingRepository, refreshLatestSession]
+  );
 
   return {
     status,
+    workflowStatus,
     isAvailable,
     sqliteReady,
     latestPressure,
     elapsedMs,
     readingCount,
     errorMessage,
+    beforeRatingErrorMessage,
+    afterRatingErrorMessage,
     locationStatus,
     currentSessionLocation,
     locationErrorMessage,
     latestSession,
     start,
     stop,
+    saveAfterRating,
   };
 }

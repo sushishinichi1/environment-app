@@ -1,7 +1,9 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 
 import { getDatabase } from "@/src/database/database";
+import { SubjectiveRatingRepository } from "@/src/database/subjective-rating-repository";
 import type { SensorReading } from "@/src/sensors/types";
+import type { PlaceType, SessionRatings } from "@/src/types/subjective-rating";
 
 export type MeasurementSessionStatus = "running" | "stopped" | "error";
 
@@ -12,6 +14,9 @@ export interface LatestSessionSummary {
   endedAt: number | null;
   status: MeasurementSessionStatus;
   location: SessionLocation | null;
+  placeName: string | null;
+  placeType: PlaceType | null;
+  ratings: SessionRatings;
 }
 
 interface LatestSessionRow {
@@ -20,6 +25,8 @@ interface LatestSessionRow {
   startedAt: number;
   endedAt: number | null;
   status: MeasurementSessionStatus;
+  placeName: string | null;
+  placeType: PlaceType | null;
   latitude: number | null;
   longitude: number | null;
   locationAccuracy: number | null;
@@ -126,6 +133,8 @@ export class MeasurementRepository {
         measurement_sessions.started_at AS startedAt,
         measurement_sessions.ended_at AS endedAt,
         measurement_sessions.status AS status,
+        measurement_sessions.place_name AS placeName,
+        measurement_sessions.place_type AS placeType,
         measurement_sessions.latitude AS latitude,
         measurement_sessions.longitude AS longitude,
         measurement_sessions.location_accuracy AS locationAccuracy,
@@ -143,12 +152,16 @@ export class MeasurementRepository {
       return null;
     }
 
+    const ratings = await this.getRatingsForSession(row.sessionId);
+
     return {
       sessionId: row.sessionId,
       readingCount: row.readingCount,
       startedAt: row.startedAt,
       endedAt: row.endedAt,
       status: row.status,
+      placeName: row.placeName,
+      placeType: row.placeType,
       location:
         row.latitude !== null && row.longitude !== null && row.locationTimestamp !== null
           ? {
@@ -158,6 +171,11 @@ export class MeasurementRepository {
               timestamp: row.locationTimestamp,
             }
           : null,
+      ratings,
     };
+  }
+
+  async getRatingsForSession(sessionId: number): Promise<SessionRatings> {
+    return new SubjectiveRatingRepository(this.dbProvider).getRatingsForSession(sessionId);
   }
 }

@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 
 async function columnExists(
   db: SQLiteDatabase,
@@ -39,6 +39,8 @@ export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
         ended_at INTEGER,
         status TEXT NOT NULL,
         created_at INTEGER NOT NULL,
+        place_name TEXT,
+        place_type TEXT,
         latitude REAL,
         longitude REAL,
         location_accuracy REAL,
@@ -71,6 +73,8 @@ export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
     `);
   }
 
+  await addColumnIfMissing(db, "measurement_sessions", "place_name", "place_name TEXT");
+  await addColumnIfMissing(db, "measurement_sessions", "place_type", "place_type TEXT");
   await addColumnIfMissing(db, "measurement_sessions", "latitude", "latitude REAL");
   await addColumnIfMissing(db, "measurement_sessions", "longitude", "longitude REAL");
   await addColumnIfMissing(
@@ -85,6 +89,34 @@ export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
     "location_timestamp",
     "location_timestamp INTEGER"
   );
+
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS subjective_ratings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL,
+      phase TEXT NOT NULL CHECK(phase IN ('before', 'after')),
+      comfort INTEGER,
+      fatigue INTEGER,
+      heat INTEGER,
+      noise INTEGER,
+      calm INTEGER,
+      nature INTEGER,
+      revisit INTEGER,
+      note TEXT,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY(session_id) REFERENCES measurement_sessions(id),
+      UNIQUE(session_id, phase)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_subjective_ratings_session_id
+      ON subjective_ratings(session_id);
+
+    CREATE INDEX IF NOT EXISTS idx_subjective_ratings_phase
+      ON subjective_ratings(phase);
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_subjective_ratings_session_phase
+      ON subjective_ratings(session_id, phase);
+  `);
 
   if (currentVersion < DATABASE_VERSION) {
     await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
