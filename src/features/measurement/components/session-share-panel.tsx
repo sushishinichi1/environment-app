@@ -90,7 +90,9 @@ export function SessionSharePanel({ session, disabled = false }: SessionSharePan
   const handleShareJson = (): Promise<void> =>
     runAction("json", async () => {
       const bundle = await loadBundle();
-      const fileName = `${sanitizeFilePart(session?.placeName ?? null)}-${session?.startedAt ?? Date.now()}.json`;
+      const fileName = `${sanitizeFilePart(session?.placeName ?? null)}-${
+        session?.startedAt ?? "session"
+      }-${Date.now()}.json`;
       const file = createShareFile(fileName, bundle.json);
       await shareLocalFile(file, "application/json", "観測データをJSONで共有");
     });
@@ -98,7 +100,9 @@ export function SessionSharePanel({ session, disabled = false }: SessionSharePan
   const handleShareCsv = (): Promise<void> =>
     runAction("csv", async () => {
       const bundle = await loadBundle();
-      const fileName = `${sanitizeFilePart(session?.placeName ?? null)}-${session?.startedAt ?? Date.now()}-readings.csv`;
+      const fileName = `${sanitizeFilePart(session?.placeName ?? null)}-${
+        session?.startedAt ?? "session"
+      }-${Date.now()}-readings.csv`;
       const file = createShareFile(fileName, bundle.csv);
       await shareLocalFile(file, "text/csv", "時系列データをCSVで共有");
     });
