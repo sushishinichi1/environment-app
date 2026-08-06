@@ -6,6 +6,7 @@ import { AfterRatingForm } from "@/src/features/measurement/components/after-rat
 import { AudioStatusPanel } from "@/src/features/measurement/components/audio-status-panel";
 import { BeforeRatingForm } from "@/src/features/measurement/components/before-rating-form";
 import { RecordingPlayer } from "@/src/features/measurement/components/recording-player";
+import { SessionSharePanel } from "@/src/features/measurement/components/session-share-panel";
 import {
   type MeasurementLocationStatus,
   useBarometerMeasurement,
@@ -38,10 +39,10 @@ const INITIAL_AFTER_RATING: AfterRatingInput = {
 
 function formatAvailability(isAvailable: boolean | null): string {
   if (isAvailable === null) {
-    return "\u78ba\u8a8d\u4e2d";
+    return "確認中";
   }
 
-  return isAvailable ? "\u5229\u7528\u53ef\u80fd" : "\u5229\u7528\u4e0d\u53ef";
+  return isAvailable ? "利用可能" : "利用不可";
 }
 
 function formatPressure(value: number | null): string {
@@ -78,30 +79,30 @@ function formatElapsedTime(elapsedMs: number): string {
 function formatLocationStatus(status: MeasurementLocationStatus, hasSavedLocation: boolean): string {
   switch (status) {
     case "loading":
-      return "\u53d6\u5f97\u4e2d";
+      return "取得中";
     case "success":
-      return "\u53d6\u5f97\u6e08\u307f";
+      return "取得済み";
     case "permission-denied":
-      return "\u6a29\u9650\u306a\u3057";
+      return "権限なし";
     case "failed":
-      return "\u53d6\u5f97\u5931\u6557";
+      return "取得失敗";
     default:
-      return hasSavedLocation ? "\u53d6\u5f97\u6e08\u307f" : "\u672a\u53d6\u5f97";
+      return hasSavedLocation ? "取得済み" : "未取得";
   }
 }
 
 function formatPlaceType(placeType: PlaceType | null | undefined): string {
   switch (placeType) {
     case "river":
-      return "\u5ddd\u8fba";
+      return "川辺";
     case "park":
-      return "\u516c\u5712";
+      return "公園";
     case "city":
-      return "\u90fd\u5e02";
+      return "都市";
     case "indoor":
-      return "\u5c4b\u5185";
+      return "屋内";
     case "other":
-      return "\u305d\u306e\u4ed6";
+      return "その他";
     default:
       return "--";
   }
@@ -133,15 +134,18 @@ export function MeasurementScreen() {
   const canStop = measurement.workflowStatus === "running" && measurement.status === "running";
   const latestBeforeComfort = measurement.latestSession?.ratings.before?.comfort;
   const latestAfterComfort = measurement.latestSession?.ratings.after?.comfort;
+  const hasError = Boolean(
+    measurement.errorMessage || measurement.locationErrorMessage || measurement.audioErrorMessage
+  );
 
   const handleStart = async (): Promise<void> => {
     if (!beforeRating.placeName.trim()) {
-      setFormError("\u5834\u6240\u306e\u540d\u524d\u306f\u5fc5\u9808\u3067\u3059\u3002");
+      setFormError("場所の名前は必須です。");
       return;
     }
 
     if (!isValidBeforeRating(beforeRating)) {
-      setFormError("\u6570\u5024\u8a55\u4fa1\u306f1\u301c10\u306e\u6574\u6570\u3067\u5165\u529b\u3057\u3066\u304f\u3060\u3055\u3044\u3002");
+      setFormError("数値評価は1〜10の整数で入力してください。");
       return;
     }
 
@@ -155,7 +159,7 @@ export function MeasurementScreen() {
 
   const handleSaveAfterRating = async (): Promise<void> => {
     if (!isValidAfterRating(afterRating)) {
-      setFormError("\u6570\u5024\u8a55\u4fa1\u306f1\u301c10\u306e\u6574\u6570\u3067\u5165\u529b\u3057\u3066\u304f\u3060\u3055\u3044\u3002");
+      setFormError("数値評価は1〜10の整数で入力してください。");
       return;
     }
 
@@ -174,15 +178,13 @@ export function MeasurementScreen() {
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.header}>
-          <Text style={styles.appName}>{"\u74b0\u5883\u89b3\u6e2c"}</Text>
+          <Text style={styles.appName}>環境観測</Text>
           <Text style={styles.subtitle}>
-            {
-              "\u6c17\u5727\u30fb\u4f4d\u7f6e\u60c5\u5831\u30fb\u4e3b\u89b3\u8a55\u4fa1\u3092\u540c\u3058\u6e2c\u5b9a\u30bb\u30c3\u30b7\u30e7\u30f3\u306b\u4fdd\u5b58\u3057\u307e\u3059\u3002"
-            }
+            気圧・位置・環境音・体感を場所ごとに端末内へ保存します。データは自動送信せず、共有操作をした時だけ外部アプリへ渡します。
           </Text>
         </View>
 
-        {(measurement.workflowStatus === "before" || measurement.workflowStatus === "saved") ? (
+        {measurement.workflowStatus === "before" || measurement.workflowStatus === "saved" ? (
           <BeforeRatingForm
             disabled={!canStart}
             errorMessage={formError ?? measurement.beforeRatingErrorMessage}
@@ -192,10 +194,10 @@ export function MeasurementScreen() {
         ) : null}
 
         <View style={styles.panel}>
-          <InfoRow label={"\u6c17\u5727\u8a08\u306e\u5229\u7528\u53ef\u5426"} value={formatAvailability(measurement.isAvailable)} />
-          <InfoRow label={"\u73fe\u5728\u306e\u6c17\u5727"} value={formatPressure(measurement.latestPressure)} />
-          <InfoRow label={"\u6e2c\u5b9a\u7d4c\u904e\u6642\u9593"} value={formatElapsedTime(measurement.elapsedMs)} />
-          <InfoRow label={"\u4eca\u56de\u53d6\u5f97\u3057\u305f\u6c17\u5727\u30c7\u30fc\u30bf\u4ef6\u6570"} value={`${measurement.readingCount} \u4ef6`} />
+          <InfoRow label="気圧計" value={formatAvailability(measurement.isAvailable)} />
+          <InfoRow label="現在の気圧" value={formatPressure(measurement.latestPressure)} />
+          <InfoRow label="測定経過時間" value={formatElapsedTime(measurement.elapsedMs)} />
+          <InfoRow label="今回の気圧データ" value={`${measurement.readingCount} 件`} />
         </View>
 
         <AudioStatusPanel
@@ -207,24 +209,22 @@ export function MeasurementScreen() {
 
         {measurement.workflowStatus === "running" ? (
           <View style={styles.panel}>
-            <InfoRow label={"\u6e2c\u5b9a\u524d\u306e\u5834\u6240\u540d"} value={beforeRating.placeName || "--"} />
-            <InfoRow label={"\u5834\u6240\u30bf\u30a4\u30d7"} value={formatPlaceType(beforeRating.placeType)} />
-            <InfoRow label={"\u6e2c\u5b9a\u524d\u306e\u5c45\u5fc3\u5730"} value={`${beforeRating.comfort} / 10`} />
+            <InfoRow label="測定中の場所" value={beforeRating.placeName || "--"} />
+            <InfoRow label="場所タイプ" value={formatPlaceType(beforeRating.placeType)} />
+            <InfoRow label="測定前の居心地" value={`${beforeRating.comfort} / 10`} />
           </View>
         ) : null}
 
         <View style={styles.panel}>
           <InfoRow
-            label={"\u4f4d\u7f6e\u60c5\u5831\u306e\u72b6\u614b"}
+            label="位置情報"
             value={formatLocationStatus(measurement.locationStatus, hasDisplayedLocation)}
           />
-          <InfoRow label={"\u7def\u5ea6"} value={formatCoordinate(displayedLocation?.latitude)} />
-          <InfoRow label={"\u7d4c\u5ea6"} value={formatCoordinate(displayedLocation?.longitude)} />
-          <InfoRow label={"\u4f4d\u7f6e\u7cbe\u5ea6"} value={formatAccuracy(displayedLocation?.accuracy)} />
+          <InfoRow label="緯度" value={formatCoordinate(displayedLocation?.latitude)} />
+          <InfoRow label="経度" value={formatCoordinate(displayedLocation?.longitude)} />
+          <InfoRow label="位置精度" value={formatAccuracy(displayedLocation?.accuracy)} />
           {!hasDisplayedLocation ? (
-            <Text style={styles.emptyLocationText}>
-              {"\u3053\u306e\u30bb\u30c3\u30b7\u30e7\u30f3\u3067\u306f\u4f4d\u7f6e\u60c5\u5831\u3092\u53d6\u5f97\u3067\u304d\u307e\u305b\u3093\u3067\u3057\u305f"}
-            </Text>
+            <Text style={styles.emptyLocationText}>このセッションでは位置情報を取得できていません。</Text>
           ) : null}
         </View>
 
@@ -242,14 +242,14 @@ export function MeasurementScreen() {
             disabled={!canStart}
             onPress={() => void handleStart()}
             style={[styles.button, styles.startButton, !canStart && styles.disabledButton]}>
-            <Text style={styles.buttonText}>{"\u6e2c\u5b9a\u958b\u59cb"}</Text>
+            <Text style={styles.buttonText}>測定開始</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             disabled={!canStop}
             onPress={() => void measurement.stop()}
             style={[styles.button, styles.stopButton, !canStop && styles.disabledButton]}>
-            <Text style={styles.buttonText}>{"\u6e2c\u5b9a\u505c\u6b62"}</Text>
+            <Text style={styles.buttonText}>測定停止</Text>
           </Pressable>
         </View>
 
@@ -258,25 +258,19 @@ export function MeasurementScreen() {
             accessibilityRole="button"
             onPress={() => void handleSaveAfterRating()}
             style={[styles.button, styles.saveButton]}>
-            <Text style={styles.buttonText}>{"\u8a55\u4fa1\u3092\u4fdd\u5b58"}</Text>
+            <Text style={styles.buttonText}>評価を保存</Text>
           </Pressable>
         ) : null}
 
         <View style={styles.panel}>
+          <Text style={styles.panelTitle}>最新の場所記録</Text>
+          <InfoRow label="場所名" value={measurement.latestSession?.placeName ?? "なし"} />
           <InfoRow
-            label={"\u6700\u5f8c\u306b\u4fdd\u5b58\u3057\u305f\u30bb\u30c3\u30b7\u30e7\u30f3\u306eID"}
-            value={measurement.latestSession ? `${measurement.latestSession.sessionId}` : "\u306a\u3057"}
-          />
-          <InfoRow
-            label={"\u5834\u6240\u540d"}
-            value={measurement.latestSession?.placeName ?? "\u306a\u3057"}
-          />
-          <InfoRow
-            label={"\u5834\u6240\u30bf\u30a4\u30d7"}
+            label="場所タイプ"
             value={formatPlaceType(measurement.latestSession?.placeType)}
           />
           <InfoRow
-            label={"\u6e2c\u5b9a\u6642\u9593"}
+            label="測定時間"
             value={
               measurement.latestSession?.endedAt
                 ? formatElapsedTime(
@@ -286,28 +280,33 @@ export function MeasurementScreen() {
             }
           />
           <InfoRow
-            label={"\u6e2c\u5b9a\u524d\u5f8c\u306e\u5c45\u5fc3\u5730"}
+            label="測定前後の居心地"
             value={`${latestBeforeComfort ?? "--"} / ${latestAfterComfort ?? "--"}`}
           />
           <InfoRow
-            label={"\u6c17\u5727\u30c7\u30fc\u30bf\u4ef6\u6570"}
-            value={measurement.latestSession ? `${measurement.latestSession.readingCount} \u4ef6` : "\u306a\u3057"}
+            label="気圧データ"
+            value={measurement.latestSession ? `${measurement.latestSession.readingCount} 件` : "なし"}
           />
           <InfoRow
-            label={"\u7def\u5ea6\u30fb\u7d4c\u5ea6"}
+            label="緯度・経度"
             value={`${formatCoordinate(measurement.latestSession?.location?.latitude)}, ${formatCoordinate(
               measurement.latestSession?.location?.longitude
             )}`}
           />
           <InfoRow
-            label={"\u6e2c\u5b9a\u5f8c\u8a55\u4fa1\u306e\u4fdd\u5b58"}
-            value={measurement.latestSession?.ratings.after ? "\u4fdd\u5b58\u6e08\u307f" : "\u672a\u4fdd\u5b58"}
+            label="測定後評価"
+            value={measurement.latestSession?.ratings.after ? "保存済み" : "未保存"}
           />
           <InfoRow
-            label={"\u74b0\u5883\u97f3"}
-            value={measurement.latestSession?.recording ? "\u4fdd\u5b58\u6e08\u307f" : "\u306a\u3057"}
+            label="環境音"
+            value={measurement.latestSession?.recording ? "保存済み" : "なし"}
           />
         </View>
+
+        <SessionSharePanel
+          disabled={measurement.status === "running" || measurement.isAudioRecording}
+          session={measurement.latestSession}
+        />
 
         {measurement.latestSession?.recording ? (
           <RecordingPlayer
@@ -316,24 +315,20 @@ export function MeasurementScreen() {
           />
         ) : null}
 
-        <View style={styles.messageBox}>
-          <Text style={styles.messageTitle}>{"\u6c17\u5727\u30fbSQLite\u30a8\u30e9\u30fc"}</Text>
-          <Text style={styles.messageText}>{measurement.errorMessage ?? "\u30a8\u30e9\u30fc\u306f\u3042\u308a\u307e\u305b\u3093\u3002"}</Text>
-        </View>
-
-        <View style={styles.messageBox}>
-          <Text style={styles.messageTitle}>{"GPS\u30a8\u30e9\u30fc"}</Text>
-          <Text style={styles.messageText}>
-            {measurement.locationErrorMessage ?? "GPS\u30a8\u30e9\u30fc\u306f\u3042\u308a\u307e\u305b\u3093\u3002"}
-          </Text>
-        </View>
-
-        <View style={styles.messageBox}>
-          <Text style={styles.messageTitle}>{"\u97f3\u58f0\u30a8\u30e9\u30fc"}</Text>
-          <Text style={styles.messageText}>
-            {measurement.audioErrorMessage ?? "\u97f3\u58f0\u30a8\u30e9\u30fc\u306f\u3042\u308a\u307e\u305b\u3093\u3002"}
-          </Text>
-        </View>
+        {hasError ? (
+          <View style={styles.messageBox}>
+            <Text style={styles.messageTitle}>保存・取得時の問題</Text>
+            {measurement.errorMessage ? (
+              <Text style={styles.messageText}>測定: {measurement.errorMessage}</Text>
+            ) : null}
+            {measurement.locationErrorMessage ? (
+              <Text style={styles.messageText}>位置情報: {measurement.locationErrorMessage}</Text>
+            ) : null}
+            {measurement.audioErrorMessage ? (
+              <Text style={styles.messageText}>環境音: {measurement.audioErrorMessage}</Text>
+            ) : null}
+          </View>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -379,6 +374,13 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     backgroundColor: "#ffffff",
+  },
+  panelTitle: {
+    color: "#17221c",
+    fontSize: 18,
+    fontWeight: "700",
+    paddingHorizontal: 16,
+    paddingTop: 16,
   },
   infoRow: {
     borderBottomColor: "#e8eee9",
@@ -441,8 +443,8 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   messageTitle: {
-    color: "#5e6e64",
-    fontSize: 13,
+    color: "#93443c",
+    fontSize: 14,
     fontWeight: "700",
   },
   messageText: {
