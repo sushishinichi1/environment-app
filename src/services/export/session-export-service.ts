@@ -62,6 +62,25 @@ function noteValue(value: string | null): string {
   return normalized ? normalized : "なし";
 }
 
+function toPublicRating(rating: SubjectiveRating | null) {
+  if (!rating) {
+    return null;
+  }
+
+  return {
+    phase: rating.phase,
+    comfort: rating.comfort,
+    fatigue: rating.fatigue,
+    heat: rating.heat,
+    noise: rating.noise,
+    calm: rating.calm,
+    nature: rating.nature,
+    revisit: rating.revisit,
+    note: rating.note,
+    recordedAt: rating.createdAt,
+  };
+}
+
 function summarizePressure(readings: SensorReading[]): PressureSummary {
   const pressureReadings = readings.filter(
     (reading) => reading.sensorType === "barometer" && Number.isFinite(reading.value)
@@ -83,14 +102,22 @@ function summarizePressure(readings: SensorReading[]): PressureSummary {
   const values = pressureReadings.map((reading) => reading.value);
   const start = values[0];
   const end = values[values.length - 1];
+  const aggregate = values.reduce(
+    (result, value) => ({
+      minimum: Math.min(result.minimum, value),
+      maximum: Math.max(result.maximum, value),
+      total: result.total + value,
+    }),
+    { minimum: values[0], maximum: values[0], total: 0 }
+  );
 
   return {
     count: values.length,
     start,
     end,
-    minimum: Math.min(...values),
-    maximum: Math.max(...values),
-    average: values.reduce((sum, value) => sum + value, 0) / values.length,
+    minimum: aggregate.minimum,
+    maximum: aggregate.maximum,
+    average: aggregate.total / values.length,
     change: end - start,
     unit: pressureReadings[0].unit || "hPa",
   };
@@ -213,7 +240,10 @@ export class SessionExportService {
         readingCount: readings.length,
       },
       pressureSummary: pressure,
-      ratings: session.ratings,
+      ratings: {
+        before: toPublicRating(session.ratings.before),
+        after: toPublicRating(session.ratings.after),
+      },
       recording: session.recording
         ? {
             available: true,
