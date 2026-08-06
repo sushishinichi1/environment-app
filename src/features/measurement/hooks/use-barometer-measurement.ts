@@ -6,9 +6,11 @@ import {
   type SessionLocation,
 } from "@/src/database/measurement-repository";
 import { SubjectiveRatingRepository } from "@/src/database/subjective-rating-repository";
+import { useSessionAudioRecording } from "@/src/features/measurement/hooks/use-session-audio-recording";
 import { PhoneBarometerSource } from "@/src/sensors/phone/phone-barometer-source";
 import { LocationService } from "@/src/services/location/location-service";
 import type { SensorReading } from "@/src/sensors/types";
+import type { MicrophonePermissionStatus, RecordingStatus } from "@/src/types/recording";
 import type { AfterRatingInput, BeforeRatingInput } from "@/src/types/subjective-rating";
 import { getErrorMessage } from "@/src/utils/error-message";
 
@@ -36,6 +38,11 @@ export interface BarometerMeasurementState {
   currentSessionLocation: SessionLocation | null;
   locationErrorMessage: string | null;
   latestSession: LatestSessionSummary | null;
+  audioRecordingStatus: RecordingStatus;
+  audioRecordingElapsedMs: number;
+  microphonePermissionStatus: MicrophonePermissionStatus;
+  audioErrorMessage: string | null;
+  isAudioRecording: boolean;
   start: (beforeRating: BeforeRatingInput) => Promise<void>;
   stop: () => Promise<void>;
   saveAfterRating: (afterRating: AfterRatingInput) => Promise<boolean>;
@@ -46,6 +53,7 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
   const repository = useMemo(() => new MeasurementRepository(), []);
   const ratingRepository = useMemo(() => new SubjectiveRatingRepository(), []);
   const locationService = useMemo(() => new LocationService(), []);
+  const audioRecording = useSessionAudioRecording();
   const [status, setStatus] = useState<MeasurementStatus>("initializing");
   const [workflowStatus, setWorkflowStatus] = useState<MeasurementWorkflowStatus>("before");
   const [isAvailable, setIsAvailable] = useState<boolean | null>(null);
@@ -187,12 +195,24 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
     stoppingRef.current = true;
     setStatus("stopping");
     const sessionId = sessionIdRef.current;
+    const stoppedAt = Date.now();
 
     try {
-      await source.stop();
-      await saveQueueRef.current;
+      try {
+        await source.stop();
+      } catch (error) {
+        setErrorMessage(`気圧購読停止失敗: ${getErrorMessage(error)}`);
+      }
 
-      const summary = await repository.finishSession(sessionId, Date.now(), "stopped");
+      try {
+        await saveQueueRef.current;
+      } catch (error) {
+        setErrorMessage(`気圧保存キュー待機失敗: ${getErrorMessage(error)}`);
+      }
+
+      await audioRecording.stopAndSaveForSession(sessionId, stoppedAt);
+
+      const summary = await repository.finishSession(sessionId, stoppedAt, "stopped");
       setLatestSessionIfMounted(summary);
       sessionIdRef.current = null;
       stoppedSessionIdRef.current = sessionId;
@@ -209,7 +229,7 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
     } finally {
       stoppingRef.current = false;
     }
-  }, [isAvailable, repository, setLatestSessionIfMounted, source]);
+  }, [audioRecording, isAvailable, repository, setLatestSessionIfMounted, source]);
 
   const saveReading = useCallback(
     (reading: SensorReading) => {
@@ -264,6 +284,8 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
       const startedAt = Date.now();
 
       try {
+        await audioRecording.checkMicrophonePermission();
+
         const available = await source.isAvailable();
         setIsAvailable(available);
         if (!available) {
@@ -299,6 +321,8 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
           saveReading(reading);
         });
 
+        void audioRecording.startForSession(sessionId);
+
         setStatus("running");
         setWorkflowStatus("running");
         await refreshLatestSession();
@@ -324,6 +348,7 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
       }
     },
     [
+      audioRecording,
       captureSessionLocation,
       isAvailable,
       ratingRepository,
@@ -378,6 +403,11 @@ export function useBarometerMeasurement(): BarometerMeasurementState {
     currentSessionLocation,
     locationErrorMessage,
     latestSession,
+    audioRecordingStatus: audioRecording.status,
+    audioRecordingElapsedMs: audioRecording.recorderElapsedMs,
+    microphonePermissionStatus: audioRecording.microphonePermissionStatus,
+    audioErrorMessage: audioRecording.errorMessage,
+    isAudioRecording: audioRecording.isRecording,
     start,
     stop,
     saveAfterRating,

@@ -40,7 +40,12 @@
         }
       ],
       "expo-sqlite",
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "\u6e2c\u5b9a\u5730\u70b9\u306e\u74b0\u5883\u97f3\u3092\u8a18\u9332\u3059\u308b\u305f\u3081\u306b\u30de\u30a4\u30af\u3092\u4f7f\u7528\u3057\u307e\u3059\u3002"
+        }
+      ],
       "expo-asset",
       [
         "expo-location",

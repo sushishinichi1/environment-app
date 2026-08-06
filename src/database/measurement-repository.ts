@@ -1,8 +1,10 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 
 import { getDatabase } from "@/src/database/database";
+import { RecordingFileRepository } from "@/src/database/recording-file-repository";
 import { SubjectiveRatingRepository } from "@/src/database/subjective-rating-repository";
 import type { SensorReading } from "@/src/sensors/types";
+import type { RecordingFile } from "@/src/types/recording";
 import type { PlaceType, SessionRatings } from "@/src/types/subjective-rating";
 
 export type MeasurementSessionStatus = "running" | "stopped" | "error";
@@ -17,6 +19,7 @@ export interface LatestSessionSummary {
   placeName: string | null;
   placeType: PlaceType | null;
   ratings: SessionRatings;
+  recording: RecordingFile | null;
 }
 
 interface LatestSessionRow {
@@ -152,7 +155,10 @@ export class MeasurementRepository {
       return null;
     }
 
-    const ratings = await this.getRatingsForSession(row.sessionId);
+    const [ratings, recording] = await Promise.all([
+      this.getRatingsForSession(row.sessionId),
+      new RecordingFileRepository(this.dbProvider).getRecordingForSession(row.sessionId),
+    ]);
 
     return {
       sessionId: row.sessionId,
@@ -162,6 +168,7 @@ export class MeasurementRepository {
       status: row.status,
       placeName: row.placeName,
       placeType: row.placeType,
+      recording,
       location:
         row.latitude !== null && row.longitude !== null && row.locationTimestamp !== null
           ? {

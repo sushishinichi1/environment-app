@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 
-const DATABASE_VERSION = 3;
+const DATABASE_VERSION = 4;
 
 async function columnExists(
   db: SQLiteDatabase,
@@ -116,6 +116,28 @@ export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_subjective_ratings_session_phase
       ON subjective_ratings(session_id, phase);
+  `);
+
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS recording_files (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL,
+      uri TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      mime_type TEXT,
+      file_extension TEXT NOT NULL,
+      duration_ms INTEGER,
+      file_size INTEGER,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY(session_id) REFERENCES measurement_sessions(id),
+      UNIQUE(session_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_recording_files_session_id
+      ON recording_files(session_id);
+
+    CREATE INDEX IF NOT EXISTS idx_recording_files_created_at
+      ON recording_files(created_at);
   `);
 
   if (currentVersion < DATABASE_VERSION) {

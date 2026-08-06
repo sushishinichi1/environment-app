@@ -3,7 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AfterRatingForm } from "@/src/features/measurement/components/after-rating-form";
+import { AudioStatusPanel } from "@/src/features/measurement/components/audio-status-panel";
 import { BeforeRatingForm } from "@/src/features/measurement/components/before-rating-form";
+import { RecordingPlayer } from "@/src/features/measurement/components/recording-player";
 import {
   type MeasurementLocationStatus,
   useBarometerMeasurement,
@@ -196,6 +198,13 @@ export function MeasurementScreen() {
           <InfoRow label={"\u4eca\u56de\u53d6\u5f97\u3057\u305f\u6c17\u5727\u30c7\u30fc\u30bf\u4ef6\u6570"} value={`${measurement.readingCount} \u4ef6`} />
         </View>
 
+        <AudioStatusPanel
+          elapsedMs={measurement.audioRecordingElapsedMs}
+          errorMessage={measurement.audioErrorMessage}
+          microphonePermissionStatus={measurement.microphonePermissionStatus}
+          status={measurement.audioRecordingStatus}
+        />
+
         {measurement.workflowStatus === "running" ? (
           <View style={styles.panel}>
             <InfoRow label={"\u6e2c\u5b9a\u524d\u306e\u5834\u6240\u540d"} value={beforeRating.placeName || "--"} />
@@ -294,7 +303,18 @@ export function MeasurementScreen() {
             label={"\u6e2c\u5b9a\u5f8c\u8a55\u4fa1\u306e\u4fdd\u5b58"}
             value={measurement.latestSession?.ratings.after ? "\u4fdd\u5b58\u6e08\u307f" : "\u672a\u4fdd\u5b58"}
           />
+          <InfoRow
+            label={"\u74b0\u5883\u97f3"}
+            value={measurement.latestSession?.recording ? "\u4fdd\u5b58\u6e08\u307f" : "\u306a\u3057"}
+          />
         </View>
+
+        {measurement.latestSession?.recording ? (
+          <RecordingPlayer
+            disabled={measurement.isAudioRecording}
+            recording={measurement.latestSession.recording}
+          />
+        ) : null}
 
         <View style={styles.messageBox}>
           <Text style={styles.messageTitle}>{"\u6c17\u5727\u30fbSQLite\u30a8\u30e9\u30fc"}</Text>
@@ -305,6 +325,13 @@ export function MeasurementScreen() {
           <Text style={styles.messageTitle}>{"GPS\u30a8\u30e9\u30fc"}</Text>
           <Text style={styles.messageText}>
             {measurement.locationErrorMessage ?? "GPS\u30a8\u30e9\u30fc\u306f\u3042\u308a\u307e\u305b\u3093\u3002"}
+          </Text>
+        </View>
+
+        <View style={styles.messageBox}>
+          <Text style={styles.messageTitle}>{"\u97f3\u58f0\u30a8\u30e9\u30fc"}</Text>
+          <Text style={styles.messageText}>
+            {measurement.audioErrorMessage ?? "\u97f3\u58f0\u30a8\u30e9\u30fc\u306f\u3042\u308a\u307e\u305b\u3093\u3002"}
           </Text>
         </View>
       </ScrollView>
