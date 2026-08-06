@@ -23,7 +23,12 @@
     },
     "web": {
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/favicon.png",
+      "name": "環境観測",
+      "shortName": "環境観測",
+      "lang": "ja",
+      "description": "iPhoneで記録した場所・気圧・体感・環境音の情報をブラウザで確認するローカル優先の環境観測アプリです。",
+      "themeColor": "#246b53"
     },
     "plugins": [
       "expo-router",
@@ -43,14 +48,14 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "\u6e2c\u5b9a\u5730\u70b9\u306e\u74b0\u5883\u97f3\u3092\u8a18\u9332\u3059\u308b\u305f\u3081\u306b\u30de\u30a4\u30af\u3092\u4f7f\u7528\u3057\u307e\u3059\u3002"
+          "microphonePermission": "測定地点の環境音を記録するためにマイクを使用します。"
         }
       ],
       "expo-asset",
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "\u6e2c\u5b9a\u5730\u70b9\u3092\u74b0\u5883\u30c7\u30fc\u30bf\u3068\u4e00\u7dd2\u306b\u8a18\u9332\u3059\u308b\u305f\u3081\u306b\u4f4d\u7f6e\u60c5\u5831\u3092\u4f7f\u7528\u3057\u307e\u3059\u3002",
+          "locationWhenInUsePermission": "測定地点を環境データと一緒に記録するために位置情報を使用します。",
           "isIosBackgroundLocationEnabled": false,
           "isAndroidBackgroundLocationEnabled": false
         }
@@ -58,7 +63,8 @@
     ],
     "experiments": {
       "typedRoutes": true,
-      "reactCompiler": true
+      "reactCompiler": true,
+      "baseUrl": "/environment-app"
     }
   }
 }
